@@ -1,0 +1,107 @@
+"""
+Smart Email Classifier System - Clean & Interview-Ready Version
+Demonstrates AIML Skills:
+- NLP Text Preprocessing
+- TF-IDF Vectorization
+- ML Classification (Naive Bayes / SVM)
+- Confidence Scoring
+- Modular ML Pipeline Design
+"""
+
+import re
+import joblib
+import pandas as pd
+from typing import Dict, Any
+
+import nltk
+from nltk.corpus import stopwords
+from nltk.stem import WordNetLemmatizer
+from nltk.tokenize import word_tokenize
+
+from sklearn.model_selection import train_test_split
+from sklearn.metrics import classification_report
+from sklearn.pipeline import Pipeline
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.naive_bayes import MultinomialNB
+from sklearn.svm import LinearSVC
+from sklearn.calibration import CalibratedClassifierCV
+
+# Download NLTK Resources
+nltk.download('punkt', quiet=True)
+nltk.download('wordnet', quiet=True)
+nltk.download('stopwords', quiet=True)
+
+STOPWORDS = set(stopwords.words('english'))
+LEMM = WordNetLemmatizer()
+
+# ------------------------------------------------------
+# 1. TEXT PREPROCESSING FUNCTION
+# ------------------------------------------------------
+def preprocess(text: str) -> str:
+    text = text.lower()
+    text = re.sub(r'<.*?>', ' ', text)
+    text = re.sub(r'[^a-z0-9\s]', ' ', text)
+
+    tokens = word_tokenize(text)
+    tokens = [LEMM.lemmatize(t) for t in tokens if t not in STOPWORDS]
+
+    return " ".join(tokens)
+
+# ------------------------------------------------------
+# 2. MODEL PIPELINE (TF-IDF + CLASSIFIER)
+# ------------------------------------------------------
+def build_model(model_type: str = "nb") -> Pipeline:
+
+    tfidf = TfidfVectorizer(preprocessor=preprocess, max_features=5000)
+
+    if model_type == "nb":
+        clf = MultinomialNB()
+    else:
+        base = LinearSVC()
+        clf = CalibratedClassifierCV(base)   # Enables confidence scores
+
+    return Pipeline([
+        ("tfidf", tfidf),
+        ("clf", clf)
+    ])
+
+# ------------------------------------------------------
+# 3. TRAINING FUNCTION
+# ------------------------------------------------------
+def train_email_classifier(csv_path: str, text_col: str, label_col: str,
+                           model_type: str = "nb", save_path: str = "email_model.pkl"):
+
+    df = pd.read_csv(csv_path)
+    X = df[text_col]
+    y = df[label_col]
+
+    X_train, X_test, y_train, y_test = train_test_split(
+        X, y, test_size=0.2, random_state=42
+    )
+
+    model = build_model(model_type)
+    model.fit(X_train, y_train)
+
+    preds = model.predict(X_test)
+    print(classification_report(y_test, preds))
+
+    joblib.dump(model, save_path)
+    print(f"Model saved to {save_path}")
+
+# ------------------------------------------------------
+# 4. EMAIL CLASSIFICATION FUNCTION
+# ------------------------------------------------------
+def classify_email(model_path: str, email_text: str) -> Dict[str, Any]:
+
+    model = joblib.load(model_path)
+    prediction = model.predict([email_text])[0]
+
+    try:
+        confidence = max(model.predict_proba([email_text])[0])
+    except:
+        confidence = None
+
+    return {
+        "prediction": prediction,
+        "confidence": confidence
+    }
